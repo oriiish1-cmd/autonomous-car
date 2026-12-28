@@ -55,11 +55,18 @@ def draw_overlay(
             if key in debug.row_points:
                 cx, ry, x0, x1 = debug.row_points[key]
                 col = row_colors[key]
-                cv2.line(out, (x0, ry), (x1, ry), col, 2)
-                cv2.circle(out, (cx, ry), 6, col, -1)
-                if prev_pt is not None:
+                cv2.line(out, (x0, ry), (x1, ry), col, 1)
+                cv2.circle(out, (cx, ry), 4, col, -1)
+                if prev_pt is not None and not debug.dash_points:
                     cv2.line(out, prev_pt, (cx, ry), (0, 255, 255), 2)
                 prev_pt = (cx, ry)
+
+        # Draw detected dashed-line chain (magenta = nearest dash, yellow = lookahead dashes)
+        if debug.dash_points:
+            if len(debug.dash_points) >= 2:
+                cv2.polylines(out, [np.array(debug.dash_points, dtype=np.int32)], False, (255, 0, 255), 2)
+            for idx_d, pt in enumerate(debug.dash_points):
+                cv2.circle(out, pt, 7 if idx_d == 0 else 5, (255, 0, 255) if idx_d == 0 else (0, 255, 255), -1)
 
     # Center steering target vertical marker
     cv2.line(out, (center_x, int(h * 0.48)), (center_x, h - 1), (0, 255, 255), 2)
@@ -77,7 +84,7 @@ def draw_overlay(
 
     extra_parts: list[str] = []
     if debug is not None:
-        tag = "OK" if debug.lane_detected else "LOST"
+        tag = debug.mode if debug.mode else ("OK" if debug.lane_detected else "LOST")
         extra_parts.append(f"{tag} clr={debug.clearance:.2f} crv={debug.curvature:+.2f}")
     if raw_bytes is not None and raw_bytes[0] >= 0:
         extra_parts.append(f"s=0x{raw_bytes[0]:02x} t=0x{raw_bytes[1]:02x}")
@@ -108,9 +115,10 @@ def draw_overlay(
 
 
 def _open_writer(path_base: Path, fps: float, size: tuple[int, int]) -> tuple[cv2.VideoWriter, Path]:
+    # Prefer H.264 (avc1) so Windows Media Player, VS Code, and browsers open the MP4 reliably
     candidates = [
-        ("mp4v", path_base.with_suffix(".mp4")),
         ("avc1", path_base.with_suffix(".mp4")),
+        ("mp4v", path_base.with_suffix(".mp4")),
         ("XVID", path_base.with_suffix(".avi")),
     ]
     for codec, out_path in candidates:

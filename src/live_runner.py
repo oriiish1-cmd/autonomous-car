@@ -56,6 +56,10 @@ def main() -> None:
         stop_requested = True
 
     signal.signal(signal.SIGINT, _on_sigint)
+    for sig_name in ("SIGTERM", "SIGBREAK"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            signal.signal(sig, _on_sigint)
 
     cap_source = _resolve_source(source_raw)
     is_rtsp = isinstance(cap_source, str) and cap_source.startswith("rtsp://")
@@ -111,11 +115,20 @@ def main() -> None:
     )
 
     sender.start()
+    controller.reset()
+    # Explicitly center steering and stop motors at the start of every run
+    print("[INFO] Resetting steering to center & throttle to stop...")
+    sender.stop_vehicle(repeats=5, interval_s=0.04)
+    print(
+        f"[INFO] Active steering: center={profile.control.steering_center} trim={profile.control.steering_trim:+d} "
+        f"invert={profile.control.steering_invert} | throttle={profile.control.throttle_forward_min}..{profile.control.throttle_forward_max}"
+    )
     last_ok_frame = time.monotonic()
     frame_idx = 0
     t0 = time.monotonic()
 
-    print("[INFO] Running! Press Q or ESC in the video window (or Ctrl+C) for immediate safe stop.")
+    print("[INFO] Running! Press Q or ESC in the video window (or Ctrl+C ONCE) to stop safely & finalize MP4.")
+    print("[INFO] Do NOT close the terminal window with X while recording (or the MP4 won't open).")
 
     try:
         with csv_path.open("w", newline="", encoding="utf-8") as f:
@@ -196,6 +209,8 @@ def main() -> None:
                     f"{dbg.clearance:.3f}",
                     f"{dbg.curvature:.3f}",
                 ])
+                if frame_idx % 10 == 0:
+                    f.flush()
 
                 if not args.no_show:
                     cv2.imshow(f"Autonomous Car - {profile.name} (Q/ESC stop)", overlay)

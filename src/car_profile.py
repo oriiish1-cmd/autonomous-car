@@ -52,8 +52,8 @@ class ControlConfig:
     steering_trim: int = 0           # fine physical alignment offset in byte units
     steering_invert: bool = False    # True if wheel=0 turns right instead of left
     throttle_stop: int = 0x80        # 128
-    throttle_forward_min: int = 0x89 # deadband: smallest byte that actually rolls forward
-    throttle_forward_max: int = 0xA8 # safe top forward byte (tune per car!)
+    throttle_forward_min: int = 137 # deadband: smallest byte that actually rolls forward
+    throttle_forward_max: int = 160 # calm starting top byte (raise toward 185-205 once stable)
     throttle_backward_test: int = 0x76  # only used by manual calibrate_car.py
     throttle_invert: bool = False    # True if values < 0x80 drive forward on this car
     max_speed_cap: float = 100.0     # safety cap in 0..100% (override via CLI for first test)
@@ -70,30 +70,35 @@ class CameraConfig:
 
 @dataclass
 class VisionConfig:
-    roi_top: float = 0.48
+    roi_top: float = 0.56
     roi_bottom: float = 1.00
-    proc_width: int = 320
+    proc_width: int = 480
     white_ratio: float = 0.72
-    dark_ratio: float = 0.48
-    max_saturation: int = 75
+    dark_ratio: float = 0.62
+    adaptive_line_c: int = 18
+    max_saturation: int = 65
     min_track_p85: float = 85.0
-    kp: float = 78.0
-    kd: float = 18.0
-    far_weight: float = 0.40
-    mid_weight: float = 0.42
-    near_weight: float = 0.18
+    kp: float = 56.0
+    kd: float = 14.0
+    far_weight: float = 0.14
+    mid_weight: float = 0.48
+    near_weight: float = 0.38
     wall_margin_ratio: float = 0.18
-    wall_push_gain: float = 28.0
-    smoothing: float = 0.45
-    max_wheel_step: float = 18.0
-    base_speed: float = 78.0
-    min_speed: float = 28.0
-    max_speed: float = 95.0
-    turn_slowdown: float = 0.62
-    clearance_slowdown_thresh: float = 0.42
+    wall_push_gain: float = 24.0
+    smoothing: float = 0.50
+    max_wheel_step: float = 14.0
+    base_speed: float = 55.0
+    min_speed: float = 25.0
+    max_speed: float = 65.0
+    turn_slowdown: float = 0.60
+    clearance_slowdown_thresh: float = 0.40
     lost_decay_per_frame: float = 0.08
     max_lost_frames: int = 30
     stop_on_lost: bool = True
+    use_dash_tracking: bool = False
+    dash_near_weight: float = 0.35
+    dash_mid_weight: float = 0.40
+    dash_far_weight: float = 0.25
     wheel_min: float = 5.0
     wheel_max: float = 95.0
 
