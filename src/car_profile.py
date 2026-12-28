@@ -73,29 +73,32 @@ class VisionConfig:
     roi_top: float = 0.56
     roi_bottom: float = 1.00
     proc_width: int = 480
-    white_ratio: float = 0.72
+    white_ratio: float = 0.78
     dark_ratio: float = 0.62
     adaptive_line_c: int = 18
     max_saturation: int = 65
-    min_track_p85: float = 85.0
-    kp: float = 56.0
-    kd: float = 14.0
+    min_track_p85: float = 115.0
+    kp: float = 48.0
+    kd: float = 12.0
     far_weight: float = 0.14
     mid_weight: float = 0.48
     near_weight: float = 0.38
-    wall_margin_ratio: float = 0.18
-    wall_push_gain: float = 24.0
-    smoothing: float = 0.50
-    max_wheel_step: float = 14.0
+    wall_margin_ratio: float = 0.28
+    wall_push_gain: float = 42.0
+    smoothing: float = 0.56
+    max_wheel_step: float = 11.0
     base_speed: float = 55.0
     min_speed: float = 25.0
     max_speed: float = 65.0
     turn_slowdown: float = 0.60
-    clearance_slowdown_thresh: float = 0.40
-    lost_decay_per_frame: float = 0.08
-    max_lost_frames: int = 30
+    clearance_slowdown_thresh: float = 0.42
+    block_clearance_thresh: float = 0.14
+    max_blocked_frames: int = 4
+    max_dt_jump_s: float = 0.12
+    lost_decay_per_frame: float = 0.15
+    max_lost_frames: int = 4
     stop_on_lost: bool = True
-    use_dash_tracking: bool = False
+    use_dash_tracking: bool = True
     dash_near_weight: float = 0.35
     dash_mid_weight: float = 0.40
     dash_far_weight: float = 0.25
@@ -189,6 +192,27 @@ def save_car_profile(profile: CarProfile, path: str | Path) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(profile.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return target
+
+
+def apply_conservative_mode(profile: CarProfile) -> CarProfile:
+    """Clamp speed and damp steering on any profile to reduce rollover risk during tests."""
+    profile.control.max_speed_cap = min(profile.control.max_speed_cap, 40.0)
+    v = profile.vision
+    v.base_speed = min(v.base_speed, 36.0)
+    v.max_speed = min(v.max_speed, 42.0)
+    v.min_speed = min(v.min_speed, 22.0)
+    v.kp = min(v.kp, 40.0)
+    v.kd = min(v.kd, 10.0)
+    v.wall_margin_ratio = max(v.wall_margin_ratio, 0.30)
+    v.wall_push_gain = max(v.wall_push_gain, 44.0)
+    v.smoothing = max(v.smoothing, 0.64)
+    v.max_wheel_step = min(v.max_wheel_step, 8.0)
+    v.turn_slowdown = max(v.turn_slowdown, 0.72)
+    v.max_blocked_frames = min(v.max_blocked_frames, 3)
+    v.max_lost_frames = min(v.max_lost_frames, 3)
+    v.wheel_min = max(v.wheel_min, 15.0)
+    v.wheel_max = min(v.wheel_max, 85.0)
+    return profile
 
 
 def map_wheel_to_byte(profile: CarProfile, wheel_pct: float) -> int:

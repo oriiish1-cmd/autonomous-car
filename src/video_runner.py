@@ -8,7 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from car_profile import CarProfile, DEFAULT_PROFILE_PATH, apply_camera_transform, load_car_profile
+from car_profile import CarProfile, DEFAULT_PROFILE_PATH, apply_camera_transform, apply_conservative_mode, load_car_profile
 from lane_controller import DriveCommand, LaneDebugInfo, VisionLaneController
 
 SRC_DIR = Path(__file__).resolve().parent
@@ -37,7 +37,20 @@ def draw_overlay(
             ) > 0
             tint = out[y0:, :]
             tint[road_full] = (tint[road_full] * 0.65 + np.array([0, 175, 0]) * 0.35).astype(np.uint8)
-            if debug.barrier_mask_roi is not None:
+            if debug.solid_mask_roi is not None and debug.dash_mask_roi is not None:
+                solid_full = cv2.resize(
+                    debug.solid_mask_roi.astype(np.uint8),
+                    (w, roi_h),
+                    interpolation=cv2.INTER_NEAREST,
+                ) > 0
+                dash_full = cv2.resize(
+                    debug.dash_mask_roi.astype(np.uint8),
+                    (w, roi_h),
+                    interpolation=cv2.INTER_NEAREST,
+                ) > 0
+                tint[solid_full] = (tint[solid_full] * 0.45 + np.array([0, 0, 225]) * 0.55).astype(np.uint8)
+                tint[dash_full] = (tint[dash_full] * 0.45 + np.array([255, 220, 0]) * 0.55).astype(np.uint8)
+            elif debug.barrier_mask_roi is not None:
                 bar_full = cv2.resize(
                     debug.barrier_mask_roi.astype(np.uint8),
                     (w, roi_h),
@@ -73,12 +86,17 @@ def draw_overlay(
     # Image midline reference
     cv2.line(out, (w // 2, h - 35), (w // 2, h - 1), (220, 220, 220), 2)
 
-    panel_h = 112 if (debug is not None or car_name or raw_bytes) else 88
+    panel_h = 132 if (debug is not None or car_name or raw_bytes) else 88
     panel = out.copy()
-    cv2.rectangle(panel, (12, 10), (300, panel_h), (18, 18, 18), -1)
+    cv2.rectangle(panel, (12, 10), (350, panel_h), (18, 18, 18), -1)
     cv2.addWeighted(panel, 0.65, out, 0.35, 0, out)
 
-    status_color = (0, 255, 120) if (debug is None or debug.lane_detected) else (0, 140, 255)
+    if debug is not None and debug.stop_reason:
+        status_color = (0, 60, 255)
+    elif debug is None or debug.lane_detected:
+        status_color = (0, 255, 120)
+    else:
+        status_color = (0, 140, 255)
     cv2.putText(out, f"Wheel: {cmd.wheel:.0f}%", (22, 38), cv2.FONT_HERSHEY_SIMPLEX, 0.72, status_color, 2)
     cv2.putText(out, f"Speed: {cmd.speed:.0f}%", (22, 66), cv2.FONT_HERSHEY_SIMPLEX, 0.72, status_color, 2)
 
@@ -86,6 +104,8 @@ def draw_overlay(
     if debug is not None:
         tag = debug.mode if debug.mode else ("OK" if debug.lane_detected else "LOST")
         extra_parts.append(f"{tag} clr={debug.clearance:.2f} crv={debug.curvature:+.2f}")
+        cls_tag = f"SOLID:{debug.solid_count} DASH:{debug.dash_count}"
+        extra_parts.append(f"L={debug.left_margin:.2f} R={debug.right_margin:.2f} | {cls_tag}")
     if raw_bytes is not None and raw_bytes[0] >= 0:
         extra_parts.append(f"s=0x{raw_bytes[0]:02x} t=0x{raw_bytes[1]:02x}")
     if car_name:
@@ -94,18 +114,28 @@ def draw_overlay(
     if extra_parts:
         cv2.putText(
             out,
-            " | ".join(extra_parts[:2]),
-            (22, 92),
+            extra_parts[0],
+            (22, 90),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.48,
+            0.46,
             (230, 230, 230),
+            1,
+        )
+    if len(extra_parts) >= 2:
+        cv2.putText(
+            out,
+            extra_parts[1],
+            (22, 108),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.44,
+            (180, 240, 255),
             1,
         )
     if len(extra_parts) >= 3:
         cv2.putText(
             out,
-            extra_parts[2],
-            (22, 108),
+            " | ".join(extra_parts[2:]),
+            (22, 125),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.42,
             (190, 220, 255),
@@ -187,7 +217,7 @@ def run_on_source(
                 if frame.shape[1] != width or frame.shape[0] != height:
                     frame = cv2.resize(frame, (width, height))
 
-                cmd, center_x = controller.step(frame)
+                cmd, center_x = controller.step(frame, dt=1.0 / max(1.0, fps))
                 dbg = controller.last_debug
                 overlay = draw_overlay(frame, cmd, center_x, debug=dbg, car_name=profile.name)
 
@@ -228,6 +258,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("source", nargs="?", default="data/4.mp4", help="Video file path or RTSP URL")
     parser.add_argument("run_name", nargs="?", default="video_run", help="Base name for outputs in src/runs")
     parser.add_argument("--car", default=str(DEFAULT_PROFILE_PATH), help="Path to car JSON profile")
+    parser.add_argument("--conservative", action="store_true", help="Limit speed and damp steering to reduce rollover risk")
     parser.add_argument("--no-show", action="store_true", help="Disable OpenCV preview window")
     return parser.parse_args()
 
@@ -235,4 +266,6 @@ def parse_args() -> argparse.Namespace:
 if __name__ == "__main__":
     args = parse_args()
     prof = load_car_profile(args.car)
+    if args.conservative:
+        apply_conservative_mode(prof)
     run_on_source(args.source, run_name=args.run_name, show=not args.no_show, car_profile=prof)

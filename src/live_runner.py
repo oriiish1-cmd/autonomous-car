@@ -8,7 +8,7 @@ from pathlib import Path
 
 import cv2
 
-from car_profile import DEFAULT_PROFILE_PATH, apply_camera_transform, load_car_profile
+from car_profile import DEFAULT_PROFILE_PATH, apply_camera_transform, apply_conservative_mode, load_car_profile
 from lane_controller import VisionLaneController
 from rtsp_stream import AutoReconnectRTSP
 from udp_sender import UdpCommandSender, UdpSenderConfig
@@ -25,6 +25,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--protocol", choices=["binary16", "json", "csv"], default=None, help="Override UDP protocol")
     parser.add_argument("--dry-run", action="store_true", help="Log UDP packets without actually sending")
     parser.add_argument("--max-speed", type=float, default=None, help="Safety speed cap (0..100%%)")
+    parser.add_argument("--conservative", action="store_true", help="Limit speed and damp steering to reduce rollover risk")
     parser.add_argument("--heartbeat", type=float, default=None, help="Heartbeat interval in seconds (default from profile)")
     parser.add_argument("--frame-timeout", type=float, default=0.50, help="Stop car if no frame for N seconds")
     parser.add_argument("--no-show", action="store_true", help="Disable OpenCV preview window")
@@ -40,6 +41,8 @@ def _resolve_source(raw: str) -> str | int:
 def main() -> None:
     args = parse_args()
     profile = load_car_profile(args.car)
+    if args.conservative:
+        apply_conservative_mode(profile)
 
     # Apply explicit CLI overrides cleanly without mutating the saved JSON file
     host = args.host or profile.network.car_ip
@@ -124,6 +127,7 @@ def main() -> None:
         f"invert={profile.control.steering_invert} | throttle={profile.control.throttle_forward_min}..{profile.control.throttle_forward_max}"
     )
     last_ok_frame = time.monotonic()
+    prev_step_time: float | None = None
     frame_idx = 0
     t0 = time.monotonic()
 
@@ -145,6 +149,9 @@ def main() -> None:
                 "lane_ok",
                 "clearance",
                 "curvature",
+                "left_margin",
+                "right_margin",
+                "stop_reason",
             ])
 
             while not stop_requested:
@@ -178,13 +185,19 @@ def main() -> None:
                     continue
 
                 last_ok_frame = now
+                dt = (now - prev_step_time) if prev_step_time is not None else (1.0 / max(1.0, fps))
+                prev_step_time = now
                 frame = apply_camera_transform(frame, profile.camera)
                 if frame.shape[1] != width or frame.shape[0] != height:
                     frame = cv2.resize(frame, (width, height))
 
-                cmd, center_x = controller.step(frame)
-                sent_cmd = sender.send_command(cmd)
+                cmd, center_x = controller.step(frame, dt=dt)
                 dbg = controller.last_debug
+                if dbg.stop_reason in ("LOST", "BLOCKED", "BOUNDARY") or cmd.speed <= 0.0:
+                    reason = dbg.stop_reason or "ZERO_SPEED"
+                    sent_cmd = sender.safety_stop(reason=reason, repeats=3, interval_s=0.02)
+                else:
+                    sent_cmd = sender.send_command(cmd)
                 overlay = draw_overlay(
                     frame,
                     sent_cmd,
@@ -208,6 +221,9 @@ def main() -> None:
                     int(dbg.lane_detected),
                     f"{dbg.clearance:.3f}",
                     f"{dbg.curvature:.3f}",
+                    f"{dbg.left_margin:.3f}",
+                    f"{dbg.right_margin:.3f}",
+                    dbg.stop_reason,
                 ])
                 if frame_idx % 10 == 0:
                     f.flush()

@@ -68,6 +68,7 @@ class UdpCommandSender:
         self.last_packet_hex: str = ""
         self.last_error: str | None = None
         self._last_error_log_time = 0.0
+        self._last_safety_log_time = 0.0
         self._raw_override: tuple[int, int] | None = None
 
         if not self.config.dry_run:
@@ -176,6 +177,15 @@ class UdpCommandSender:
                     self.send_raw_bytes(override[0], override[1], is_heartbeat=True)
                 else:
                     self._send_raw(cmd, is_heartbeat=True)
+
+    def safety_stop(self, reason: str = "SAFETY", repeats: int = 3, interval_s: float = 0.02) -> DriveCommand:
+        """Issue an immediate stop_vehicle() on prolonged blockage or track loss without closing the sender."""
+        now = time.monotonic()
+        if now - self._last_safety_log_time >= 1.0:
+            self._on_log(f"[SAFETY STOP] reason={reason} -> speed=0.0 + stop_vehicle")
+            self._last_safety_log_time = now
+        self.stop_vehicle(repeats=repeats, interval_s=interval_s)
+        return DriveCommand(wheel=50.0, speed=0.0)
 
     def stop_vehicle(self, repeats: int = 1, interval_s: float = 0.05) -> None:
         stop_cmd = DriveCommand(wheel=50.0, speed=0.0)
