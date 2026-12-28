@@ -1,0 +1,72 @@
+{
+  "name": "default_fpv",
+  "notes": "Standard Tech FPV WiFi Car (16-byte UDP protocol with XOR checksum from course guide). Copy this file for any other car and calibrate with src/calibrate_car.py.",
+  "network": {
+    "car_ip": "172.16.11.1",
+    "control_port": 23458,
+    "rtsp_url": "rtsp://172.16.11.1/live/ch00_1"
+  },
+  "protocol": {
+    "type": "binary16",
+    "base_packet_hex": "ca 47 d5 00 00 00 00 00 66 80 80 80 00 00 80 99",
+    "steering_offset": 9,
+    "throttle_offset": 10,
+    "checksum_offset": 14,
+    "checksum_input_offsets": [
+      9,
+      10,
+      11
+    ],
+    "heartbeat_interval_s": 0.05,
+    "stop_repeats": 10,
+    "stop_interval_s": 0.05
+  },
+  "control": {
+    "steering_center": 128,
+    "steering_min": 64,
+    "steering_max": 192,
+    "steering_trim": 0,
+    "steering_invert": false,
+    "throttle_stop": 128,
+    "throttle_forward_min": 137,
+    "throttle_forward_max": 168,
+    "throttle_backward_test": 118,
+    "throttle_invert": false,
+    "max_speed_cap": 100.0
+  },
+  "camera": {
+    "flip_h": false,
+    "flip_v": false,
+    "rotate_deg": 0,
+    "display_width": 640,
+    "display_height": 360
+  },
+  "vision": {
+    "roi_top": 0.48,
+    "roi_bottom": 1.0,
+    "proc_width": 320,
+    "white_ratio": 0.72,
+    "dark_ratio": 0.48,
+    "max_saturation": 75,
+    "min_track_p85": 85.0,
+    "kp": 78.0,
+    "kd": 18.0,
+    "far_weight": 0.40,
+    "mid_weight": 0.42,
+    "near_weight": 0.18,
+    "wall_margin_ratio": 0.18,
+    "wall_push_gain": 28.0,
+    "smoothing": 0.45,
+    "max_wheel_step": 18.0,
+    "base_speed": 78.0,
+    "min_speed": 28.0,
+    "max_speed": 95.0,
+    "turn_slowdown": 0.62,
+    "clearance_slowdown_thresh": 0.42,
+    "lost_decay_per_frame": 0.08,
+    "max_lost_frames": 30,
+    "stop_on_lost": true,
+    "wheel_min": 5.0,
+    "wheel_max": 95.0
+  }
+}

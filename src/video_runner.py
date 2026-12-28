@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import csv
 import sys
 from pathlib import Path
@@ -7,31 +8,109 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from lane_controller import DriveCommand, VisionLaneController
+from car_profile import CarProfile, DEFAULT_PROFILE_PATH, apply_camera_transform, load_car_profile
+from lane_controller import DriveCommand, LaneDebugInfo, VisionLaneController
 
 SRC_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SRC_DIR.parent
 
 
-def draw_overlay(frame: np.ndarray, cmd: DriveCommand, center_x: int) -> np.ndarray:
+def draw_overlay(
+    frame: np.ndarray,
+    cmd: DriveCommand,
+    center_x: int,
+    debug: LaneDebugInfo | None = None,
+    car_name: str | None = None,
+    raw_bytes: tuple[int, int] | None = None,
+) -> np.ndarray:
     out = frame.copy()
-    h, _, _ = out.shape
+    h, w, _ = out.shape
 
-    # רקע כהה קטן לקריאות טקסט בכל תאורה
+    if debug is not None and debug.road_mask_roi is not None:
+        y0 = debug.roi_top_px
+        roi_h = h - y0
+        if roi_h > 0:
+            road_full = cv2.resize(
+                debug.road_mask_roi.astype(np.uint8),
+                (w, roi_h),
+                interpolation=cv2.INTER_NEAREST,
+            ) > 0
+            tint = out[y0:, :]
+            tint[road_full] = (tint[road_full] * 0.65 + np.array([0, 175, 0]) * 0.35).astype(np.uint8)
+            if debug.barrier_mask_roi is not None:
+                bar_full = cv2.resize(
+                    debug.barrier_mask_roi.astype(np.uint8),
+                    (w, roi_h),
+                    interpolation=cv2.INTER_NEAREST,
+                ) > 0
+                tint[bar_full] = (tint[bar_full] * 0.50 + np.array([0, 0, 210]) * 0.50).astype(np.uint8)
+
+        row_colors = {
+            "far": (255, 200, 0),
+            "mid": (0, 255, 255),
+            "near": (255, 120, 0),
+        }
+        prev_pt: tuple[int, int] | None = None
+        for key in ("near", "mid", "far"):
+            if key in debug.row_points:
+                cx, ry, x0, x1 = debug.row_points[key]
+                col = row_colors[key]
+                cv2.line(out, (x0, ry), (x1, ry), col, 2)
+                cv2.circle(out, (cx, ry), 6, col, -1)
+                if prev_pt is not None:
+                    cv2.line(out, prev_pt, (cx, ry), (0, 255, 255), 2)
+                prev_pt = (cx, ry)
+
+    # Center steering target vertical marker
+    cv2.line(out, (center_x, int(h * 0.48)), (center_x, h - 1), (0, 255, 255), 2)
+    # Image midline reference
+    cv2.line(out, (w // 2, h - 35), (w // 2, h - 1), (220, 220, 220), 2)
+
+    panel_h = 112 if (debug is not None or car_name or raw_bytes) else 88
     panel = out.copy()
-    cv2.rectangle(panel, (12, 10), (235, 88), (20, 20, 20), -1)
+    cv2.rectangle(panel, (12, 10), (300, panel_h), (18, 18, 18), -1)
     cv2.addWeighted(panel, 0.65, out, 0.35, 0, out)
 
-    cv2.line(out, (center_x, int(h * 0.45)), (center_x, h - 1), (0, 255, 255), 3)
-    cv2.putText(out, f"Wheel: {cmd.wheel:.0f}%", (22, 42), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 120), 2)
-    cv2.putText(out, f"Speed: {cmd.speed:.0f}%", (22, 76), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 120), 2)
+    status_color = (0, 255, 120) if (debug is None or debug.lane_detected) else (0, 140, 255)
+    cv2.putText(out, f"Wheel: {cmd.wheel:.0f}%", (22, 38), cv2.FONT_HERSHEY_SIMPLEX, 0.72, status_color, 2)
+    cv2.putText(out, f"Speed: {cmd.speed:.0f}%", (22, 66), cv2.FONT_HERSHEY_SIMPLEX, 0.72, status_color, 2)
+
+    extra_parts: list[str] = []
+    if debug is not None:
+        tag = "OK" if debug.lane_detected else "LOST"
+        extra_parts.append(f"{tag} clr={debug.clearance:.2f} crv={debug.curvature:+.2f}")
+    if raw_bytes is not None and raw_bytes[0] >= 0:
+        extra_parts.append(f"s=0x{raw_bytes[0]:02x} t=0x{raw_bytes[1]:02x}")
+    if car_name:
+        extra_parts.append(car_name)
+
+    if extra_parts:
+        cv2.putText(
+            out,
+            " | ".join(extra_parts[:2]),
+            (22, 92),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.48,
+            (230, 230, 230),
+            1,
+        )
+    if len(extra_parts) >= 3:
+        cv2.putText(
+            out,
+            extra_parts[2],
+            (22, 108),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.42,
+            (190, 220, 255),
+            1,
+        )
     return out
 
 
 def _open_writer(path_base: Path, fps: float, size: tuple[int, int]) -> tuple[cv2.VideoWriter, Path]:
     candidates = [
-        ("avc1", path_base.with_suffix(".mp4")),
         ("mp4v", path_base.with_suffix(".mp4")),
+        ("avc1", path_base.with_suffix(".mp4")),
         ("XVID", path_base.with_suffix(".avi")),
     ]
     for codec, out_path in candidates:
@@ -43,7 +122,14 @@ def _open_writer(path_base: Path, fps: float, size: tuple[int, int]) -> tuple[cv
     raise RuntimeError(f"Could not open VideoWriter for {path_base}")
 
 
-def run_on_source(source: str | int, run_name: str = "video_run", show: bool = True) -> None:
+def run_on_source(
+    source: str | int,
+    run_name: str = "video_run",
+    show: bool = True,
+    car_profile: CarProfile | None = None,
+) -> None:
+    profile = car_profile or load_car_profile(DEFAULT_PROFILE_PATH)
+
     if isinstance(source, str) and not source.startswith(("rtsp://", "http://")):
         src_path = Path(source)
         if not src_path.is_absolute():
@@ -74,31 +160,41 @@ def run_on_source(source: str | int, run_name: str = "video_run", show: bool = T
     raw_writer, raw_path = _open_writer(out_dir / f"{run_name}_raw", fps, (width, height))
     overlay_writer, overlay_path = _open_writer(out_dir / f"{run_name}_overlay", fps, (width, height))
 
-    print(f"[INFO] Source={cap_source} | {width}x{height} @ {fps:.1f} FPS | run_name={run_name}")
+    print(f"[INFO] Source={cap_source} | {width}x{height} @ {fps:.1f} FPS | car={profile.name} | run_name={run_name}")
 
-    controller = VisionLaneController()
+    controller = VisionLaneController.from_vision_config(profile.vision)
     frame_idx = 0
 
     try:
         with csv_path.open("w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
-            writer.writerow(["time", "frame", "wheel", "speed"])
+            writer.writerow(["time", "frame", "wheel", "speed", "lane_ok", "clearance", "curvature"])
 
             while True:
                 ok, frame = cap.read()
                 if not ok:
                     break
 
+                frame = apply_camera_transform(frame, profile.camera)
                 if frame.shape[1] != width or frame.shape[0] != height:
                     frame = cv2.resize(frame, (width, height))
 
                 cmd, center_x = controller.step(frame)
-                overlay = draw_overlay(frame, cmd, center_x)
+                dbg = controller.last_debug
+                overlay = draw_overlay(frame, cmd, center_x, debug=dbg, car_name=profile.name)
 
                 t = frame_idx / fps
                 raw_writer.write(frame)
                 overlay_writer.write(overlay)
-                writer.writerow([f"{t:.3f}", frame_idx, f"{cmd.wheel:.2f}", f"{cmd.speed:.2f}"])
+                writer.writerow([
+                    f"{t:.3f}",
+                    frame_idx,
+                    f"{cmd.wheel:.2f}",
+                    f"{cmd.speed:.2f}",
+                    int(dbg.lane_detected),
+                    f"{dbg.clearance:.3f}",
+                    f"{dbg.curvature:.3f}",
+                ])
 
                 if show:
                     cv2.imshow("FPV Overlay", overlay)
@@ -119,10 +215,16 @@ def run_on_source(source: str | int, run_name: str = "video_run", show: bool = T
     )
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run lane controller on a recorded video or stream")
+    parser.add_argument("source", nargs="?", default="data/4.mp4", help="Video file path or RTSP URL")
+    parser.add_argument("run_name", nargs="?", default="video_run", help="Base name for outputs in src/runs")
+    parser.add_argument("--car", default=str(DEFAULT_PROFILE_PATH), help="Path to car JSON profile")
+    parser.add_argument("--no-show", action="store_true", help="Disable OpenCV preview window")
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    if len(sys.argv) >= 2:
-        src = sys.argv[1]
-        name = sys.argv[2] if len(sys.argv) >= 3 else "video_run"
-        run_on_source(src, run_name=name)
-    else:
-        run_on_source("src/runs/video1_sim_raw.mp4", run_name="replay_sim")
+    args = parse_args()
+    prof = load_car_profile(args.car)
+    run_on_source(args.source, run_name=args.run_name, show=not args.no_show, car_profile=prof)
