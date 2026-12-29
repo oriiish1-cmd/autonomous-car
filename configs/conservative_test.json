@@ -28,7 +28,7 @@
     "throttle_forward_max": 152,
     "throttle_backward_test": 118,
     "throttle_invert": false,
-    "max_speed_cap": 40.0
+    "max_speed_cap": 32.0
   },
   "camera": {
     "flip_h": false,
@@ -38,7 +38,7 @@
     "display_height": 360
   },
   "vision": {
-    "roi_top": 0.56,
+    "roi_top": 0.50,
     "roi_bottom": 1.0,
     "proc_width": 480,
     "white_ratio": 0.78,
@@ -59,9 +59,9 @@
     "wall_push_gain": 44.0,
     "smoothing": 0.52,
     "max_wheel_step": 12.0,
-    "base_speed": 36.0,
-    "min_speed": 22.0,
-    "max_speed": 42.0,
+    "base_speed": 26.0,
+    "min_speed": 18.0,
+    "max_speed": 30.0,
     "turn_slowdown": 0.72,
     "clearance_slowdown_thresh": 0.45,
     "block_clearance_thresh": 0.14,

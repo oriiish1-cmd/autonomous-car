@@ -70,7 +70,7 @@ class CameraConfig:
 
 @dataclass
 class VisionConfig:
-    roi_top: float = 0.56
+    roi_top: float = 0.50
     roi_bottom: float = 1.00
     proc_width: int = 480
     white_ratio: float = 0.78
@@ -196,11 +196,12 @@ def save_car_profile(profile: CarProfile, path: str | Path) -> Path:
 
 def apply_conservative_mode(profile: CarProfile) -> CarProfile:
     """Clamp speed and damp steering on any profile to reduce rollover risk during tests."""
-    profile.control.max_speed_cap = min(profile.control.max_speed_cap, 40.0)
+    profile.control.max_speed_cap = min(profile.control.max_speed_cap, 32.0)
     v = profile.vision
-    v.base_speed = min(v.base_speed, 36.0)
-    v.max_speed = min(v.max_speed, 42.0)
-    v.min_speed = min(v.min_speed, 22.0)
+    v.roi_top = min(v.roi_top, 0.50)
+    v.base_speed = min(v.base_speed, 26.0)
+    v.max_speed = min(v.max_speed, 30.0)
+    v.min_speed = min(v.min_speed, 18.0)
     v.kp = min(v.kp, 48.0)
     v.kd = min(v.kd, 11.0)
     v.wall_margin_ratio = max(v.wall_margin_ratio, 0.30)

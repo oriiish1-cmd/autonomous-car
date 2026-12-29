@@ -1,6 +1,6 @@
 {
   "name": "my_car",
-  "notes": "Working profile initialized from default_fpv.json. Run src/calibrate_car.py and press K to save tuned settings for the current car.",
+  "notes": "Working profile initialized from default_fpv.json. Conservative tip: roi_top=0.50 extends lookahead, throttle_forward_min=137 is deadband floor (use --conservative for capped speed tests).",
   "network": {
     "car_ip": "172.16.11.1",
     "control_port": 23458,
@@ -38,7 +38,7 @@
     "display_height": 360
   },
   "vision": {
-    "roi_top": 0.56,
+    "roi_top": 0.50,
     "roi_bottom": 1.0,
     "proc_width": 480,
     "white_ratio": 0.78,

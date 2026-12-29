@@ -600,10 +600,40 @@ class VisionLaneController:
                 corr_center = float(np.mean(xs)) if len(xs) > 0 else None
 
             dash_chain = self._detect_dash_chain(road_mask, dash_mask, solid_mask) if self.use_dash_tracking else []
-            # OFF_TRACK check: if upper road (mid_s & far_s) is completely gone and no DASH chain exists,
-            # reject stray bottom-only grey-floor patches instead of keeping lane_ok=1
+            # In sharp 90/180-deg corners, the road top can dip below mid_s (0.44) while still filling
+            # the lower half with a wide white corridor and solid lines. Check low_mid_s (0.62) before OFF_TRACK.
             if (mid_s is None and far_s is None) and not dash_chain:
-                lane_detected = False
+                low_mid_s = self._sample_row_segment(road_mask, 0.62)
+                road_ratio = float(np.mean(road_mask))
+                near_wide = (near_s is not None) and ((near_s[3] - near_s[2]) >= proc_w * 0.22)
+                near_turn = (near_s is not None) and ((near_s[3] - near_s[2]) >= proc_w * 0.08)
+                if low_mid_s is not None and near_wide and road_ratio >= 0.14 and solid_count >= 1:
+                    mid_s = low_mid_s
+                    # Recompute corr_center including low_mid_s
+                    seg_mids = []
+                    wts = []
+                    for s_item, w_item in ((near_s, self.near_weight), (mid_s, self.mid_weight)):
+                        if s_item is not None:
+                            seg_mids.append(0.5 * (s_item[2] + s_item[3]) * w_item)
+                            wts.append(w_item)
+                    if wts:
+                        corr_center = sum(seg_mids) / sum(wts)
+                elif near_turn and road_ratio >= 0.08 and solid_count >= 1 and (
+                    abs(self._last_valid_curvature) >= 0.15 or max(left_margin, right_margin) >= 0.45
+                ):
+                    # Still clearly on the white track inside a sharp turn: steer strongly into the turn
+                    turn_dir = (
+                        np.sign(self._last_valid_curvature)
+                        if abs(self._last_valid_curvature) >= 0.15
+                        else (1.0 if right_margin > left_margin else -1.0)
+                    )
+                    near_mid = 0.5 * (near_s[2] + near_s[3])
+                    corr_center = float(np.clip(near_mid + turn_dir * proc_w * 0.22, 0.0, proc_w - 1.0))
+                else:
+                    lane_detected = False
+
+            if not lane_detected:
+                pass
             elif dash_chain:
                 self._dash_miss_frames = 0
                 for dcx, dcy in dash_chain:
@@ -675,10 +705,9 @@ class VisionLaneController:
                         raw_center_small = corr_with_solid
                     mode = "CORR"
 
-            # Adaptive early turn-in when a sharp curve is detected ahead (|curvature| >= 0.22):
-            # shift target moderately toward mid/far lookahead (up to 35%) so sharp turns start earlier
-            # without cutting the inside corner too early on gentle turns.
-            if lane_detected and raw_center_small is not None and abs(curvature) >= 0.22:
+            # Adaptive early turn-in when a sharp curve is detected ahead (|curvature| >= 0.18):
+            # shift target moderately toward mid/far lookahead (up to 45%) to compensate for camera+UDP latency
+            if lane_detected and raw_center_small is not None and abs(curvature) >= 0.18:
                 ahead_x: float | None = None
                 if dash_points_full and len(dash_chain) >= 3:
                     mid_dx = dash_chain[min(1, len(dash_chain) - 1)][0]
@@ -691,7 +720,7 @@ class VisionLaneController:
                 elif mid_s is not None:
                     ahead_x = 0.5 * (mid_s[2] + mid_s[3])
                 if ahead_x is not None:
-                    early_blend = float(np.clip((abs(curvature) - 0.20) / 0.35, 0.0, 1.0)) * 0.35
+                    early_blend = float(np.clip((abs(curvature) - 0.16) / 0.35, 0.0, 1.0)) * 0.45
                     raw_center_small = (1.0 - early_blend) * raw_center_small + early_blend * ahead_x
 
             if lane_detected and raw_center_small is not None and clearance < self.clearance_slowdown_thresh:
@@ -811,8 +840,8 @@ class VisionLaneController:
                 ff_gain = 18.0 if abs(curvature) >= 0.22 else 14.0
                 curve_ff = float(np.clip(curvature * ff_gain, -12.0, 12.0))
             else:
-                eff_error = error * 1.28
-                curve_ff = float(np.clip(curvature * 22.0, -18.0, 18.0))
+                eff_error = error * 1.35
+                curve_ff = float(np.clip(curvature * 32.0, -26.0, 26.0))
             eff_kd = self.kd * (0.75 if abs(curvature) >= 0.05 else 1.0)
             raw_wheel = 50.0 + eff_error * self.kp + d_error * eff_kd + curve_ff + wall_push
             # On sharp curves (|crv| > 0.35), ensure steering does not fight the detected curve direction
@@ -820,13 +849,12 @@ class VisionLaneController:
                 raw_wheel = 50.0 + min(26.0, curvature * 34.0)
             elif curvature < -0.35 and raw_wheel > 50.0:
                 raw_wheel = 50.0 + max(-26.0, curvature * 34.0)
-            # Soft-compress near steering limits (allow deeper steering on sharp curves)
+            # Soft-compress near steering limits on gentle/moderate turns; allow full lock on sharp curves
             dev = raw_wheel - 50.0
             max_dev = max(5.0, min(50.0 - self.wheel_min, self.wheel_max - 50.0))
-            comp_ratio = 0.85 if abs(curvature) >= 0.30 else 0.78
-            if abs(dev) > max_dev * comp_ratio:
-                excess = abs(dev) - max_dev * comp_ratio
-                dev = math.copysign(max_dev * comp_ratio + excess * 0.40, dev)
+            if abs(curvature) < 0.32 and abs(dev) > max_dev * 0.78:
+                excess = abs(dev) - max_dev * 0.78
+                dev = math.copysign(max_dev * 0.78 + excess * 0.40, dev)
             target_wheel = float(np.clip(50.0 + dev, self.wheel_min, self.wheel_max))
 
             max_boundary_hold = 12
@@ -856,14 +884,15 @@ class VisionLaneController:
             else:
                 self._was_stopped = False
                 turn_penalty = min(1.0, abs(target_wheel - 50.0) / 45.0)
-                curv_penalty = min(1.0, abs(curvature) / 0.60)
+                peak_crv = max(abs(curvature), 0.85 * abs(self._last_valid_curvature))
+                curv_penalty = min(1.0, peak_crv / 0.50)
                 clear_penalty = 0.0
                 if clearance < self.clearance_slowdown_thresh:
                     clear_penalty = (self.clearance_slowdown_thresh - clearance) / max(0.05, self.clearance_slowdown_thresh)
                 wall_penalty = 0.0
                 if min_margin < self.wall_margin_ratio:
                     wall_penalty = (self.wall_margin_ratio - min_margin) / max(0.05, self.wall_margin_ratio)
-                slow_factor = max(turn_penalty, 0.85 * curv_penalty, 0.50 * clear_penalty, 0.65 * wall_penalty)
+                slow_factor = max(turn_penalty, 0.90 * curv_penalty, 0.50 * clear_penalty, 0.65 * wall_penalty)
                 moving_floor = self.min_speed * 0.72
                 target_speed = float(
                     np.clip(
@@ -872,22 +901,37 @@ class VisionLaneController:
                         self.max_speed,
                     )
                 )
+                # Pre-corner braking: when a big curve is ahead (peak_crv >= 0.22 or clearance < 0.70 while turning),
+                # slow down BEFORE entering the corner so steering has time to turn.
+                if peak_crv >= 0.22 or (clearance < 0.70 and peak_crv >= 0.14):
+                    target_speed = min(target_speed, self.min_speed * 0.88)
                 # Moderate proactive slowdown when min_margin < 0.18 while keeping a moving speed floor
                 if min_margin < 0.18:
                     margin_scale = float(np.clip((min_margin - 0.05) / 0.13, 0.0, 1.0))
                     target_speed = max(moving_floor, min(target_speed, self.min_speed * (0.72 + 0.28 * margin_scale)))
 
-                # Slow down when uncertain about the next step (missing DASH + missing lookahead)
+                # Slow down when uncertain, but keep enough torque (0.78 * min_speed) to turn in sharp corners
                 if not has_dash_backup:
                     if mid_s is None:
-                        target_speed = min(target_speed, self.min_speed * 0.65)
+                        target_speed = max(moving_floor, min(target_speed, self.min_speed * 0.78))
                     elif far_s is None or self._dash_miss_frames >= 4 or near_weak:
-                        target_speed = min(target_speed, self.min_speed * 0.80)
+                        target_speed = max(moving_floor, min(target_speed, self.min_speed * 0.82))
         else:
-            mode = "OFF_TRACK" if (self._lost_frames >= 2) else "LOST"
             self._lost_frames += 1
             self._blocked_frames = 0
             self._boundary_run_len = 0
+            sharp_turn_active = (
+                abs(self._smooth_wheel - 50.0) > 25.0
+                or abs(self._last_valid_curvature) >= 0.18
+            )
+            in_recovery_hold = (
+                sharp_turn_active
+                and self._lost_frames <= 2
+                and self._lost_frames < self.max_lost_frames
+                and (not self._was_stopped)
+                and self._last_min_margin >= 0.08
+            )
+            mode = "OFF_TRACK" if (self._lost_frames >= 2 and not in_recovery_hold) else "LOST"
             decay = max(0.0, 1.0 - self.lost_decay_per_frame * self._lost_frames)
             self._prev_error *= decay
             center_x = (
@@ -895,22 +939,38 @@ class VisionLaneController:
                 if self._smooth_center_x is not None
                 else (w // 2)
             )
-            # Gentle steering reset toward center on LOST/OFF_TRACK
-            steer_decay = max(0.0, 1.0 - 0.22 * self._lost_frames)
-            target_wheel = float(
-                np.clip(50.0 + (self._smooth_wheel - 50.0) * steer_decay, self.wheel_min, self.wheel_max)
-            )
-            # Prefer fast stop on LOST/OFF_TRACK (and immediate stop if already stopped/near boundary)
-            target_speed = 0.0
-            if self.stop_on_lost and (
-                self._lost_frames >= self.max_lost_frames
-                or self._was_stopped
-                or self._last_min_margin < 0.08
-            ):
-                stop_reason = "OFF_TRACK" if mode == "OFF_TRACK" else "LOST"
-                target_wheel = 50.0
-                self._prev_error = 0.0
-                self._was_stopped = True
+            if in_recovery_hold:
+                # Brief sharp-turn recovery hold: keep turning using last valid curvature and low torque
+                turn_dir = (
+                    math.copysign(1.0, self._last_valid_curvature)
+                    if abs(self._last_valid_curvature) >= 0.18
+                    else math.copysign(1.0, self._smooth_wheel - 50.0)
+                )
+                target_wheel = float(
+                    np.clip(
+                        50.0 + (self._smooth_wheel - 50.0) * 0.90 + turn_dir * 6.0,
+                        self.wheel_min,
+                        self.wheel_max,
+                    )
+                )
+                target_speed = float(np.clip(self.min_speed * 0.72, 0.0, self.max_speed))
+            else:
+                # Gentle steering reset toward center on LOST/OFF_TRACK
+                steer_decay = max(0.0, 1.0 - 0.22 * self._lost_frames)
+                target_wheel = float(
+                    np.clip(50.0 + (self._smooth_wheel - 50.0) * steer_decay, self.wheel_min, self.wheel_max)
+                )
+                # Prefer fast stop on LOST/OFF_TRACK (and immediate stop if already stopped/near boundary)
+                target_speed = 0.0
+                if self.stop_on_lost and (
+                    self._lost_frames >= self.max_lost_frames
+                    or self._was_stopped
+                    or self._last_min_margin < 0.08
+                ):
+                    stop_reason = "OFF_TRACK" if mode == "OFF_TRACK" else "LOST"
+                    target_wheel = 50.0
+                    self._prev_error = 0.0
+                    self._was_stopped = True
 
         blended_wheel = self.smoothing * self._smooth_wheel + (1.0 - self.smoothing) * target_wheel
         step_limit = self.max_wheel_step
@@ -927,8 +987,14 @@ class VisionLaneController:
 
         if target_speed == 0.0 and stop_reason in ("LOST", "OFF_TRACK", "BLOCKED", "BOUNDARY"):
             self._smooth_speed = 0.0
-            # Keep internal wheel synced with sent_wheel=50.0 during safety stop so resume never starts biased
-            self._smooth_wheel = 50.0
+            brief_boundary_turn = (
+                stop_reason == "BOUNDARY"
+                and self._boundary_run_len <= 3
+                and abs(self._last_valid_curvature) >= 0.18
+            )
+            if not brief_boundary_turn:
+                # Keep internal wheel synced with sent_wheel=50.0 during safety stop so resume never starts biased
+                self._smooth_wheel = 50.0
         elif target_speed == 0.0:
             self._smooth_speed = float(np.clip(0.35 * self._smooth_speed, 0.0, self.max_speed))
         else:

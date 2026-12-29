@@ -202,6 +202,33 @@ def test_early_sharp_turn_in_without_cutting_inside() -> None:
     )
 
 
+def test_sharp_turn_brief_drop_recovery() -> None:
+    prof = apply_conservative_mode(load_car_profile("configs/my_car.json"))
+    ctrl = VisionLaneController.from_vision_config(prof.vision)
+    sharp_r = _make_track(curve_dx=200, car_offset_x=0, with_dash=True)
+    for _ in range(6):
+        cmd_turn, _ = ctrl.step(sharp_r, dt=0.05)
+    assert cmd_turn.wheel >= 65.0 and cmd_turn.speed > 0.0, (
+        f"Expected sharp turn wheel>=65, got {cmd_turn.wheel:.2f}"
+    )
+
+    # Simulate 2 blank/lost frames mid-turn: must hold turn & moving torque without OFF_TRACK stop
+    blank = np.full((360, 640, 3), 100, dtype=np.uint8)
+    for _ in range(2):
+        cmd_hold, _ = ctrl.step(blank, dt=0.05)
+        assert ctrl.last_debug.stop_reason == "", f"Expected no early stop, got {ctrl.last_debug.stop_reason}"
+        assert cmd_hold.speed > 0.0 and cmd_hold.wheel >= 60.0
+
+    # Recover back onto the sharp turn smoothly
+    cmd_rec, _ = ctrl.step(sharp_r, dt=0.05)
+    assert ctrl.last_debug.lane_detected and cmd_rec.wheel >= 65.0 and cmd_rec.speed > 0.0
+
+    # Prolonged loss (>= max_lost_frames) must still trigger OFF_TRACK stop
+    for _ in range(prof.vision.max_lost_frames + 2):
+        cmd_stop, _ = ctrl.step(blank, dt=0.05)
+    assert cmd_stop.speed == 0.0 and ctrl.last_debug.stop_reason in ("LOST", "OFF_TRACK")
+
+
 if __name__ == "__main__":
     test_off_board_blue_outside_roi_rejected()
     test_left_margin_zero_without_dash_no_jump_to_85()
@@ -212,4 +239,5 @@ if __name__ == "__main__":
     test_moderate_slowdown_and_gentle_turn_response()
     test_uncertainty_slowdown()
     test_early_sharp_turn_in_without_cutting_inside()
+    test_sharp_turn_brief_drop_recovery()
     print("ALL LANE CONTROLLER UNIT TESTS PASSED")
