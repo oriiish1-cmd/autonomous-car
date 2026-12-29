@@ -268,4 +268,5 @@ if __name__ == "__main__":
     prof = load_car_profile(args.car)
     if args.conservative:
         apply_conservative_mode(prof)
+    print(f"[INFO] Car profile: {prof.name} | path={Path(args.car).resolve()} | steering_invert={prof.control.steering_invert}")
     run_on_source(args.source, run_name=args.run_name, show=not args.no_show, car_profile=prof)

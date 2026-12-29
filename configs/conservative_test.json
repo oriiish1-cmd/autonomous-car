@@ -50,15 +50,15 @@
     "dash_near_weight": 0.35,
     "dash_mid_weight": 0.40,
     "dash_far_weight": 0.25,
-    "kp": 40.0,
-    "kd": 10.0,
+    "kp": 48.0,
+    "kd": 11.0,
     "far_weight": 0.14,
     "mid_weight": 0.48,
     "near_weight": 0.38,
     "wall_margin_ratio": 0.30,
     "wall_push_gain": 44.0,
-    "smoothing": 0.64,
-    "max_wheel_step": 8.0,
+    "smoothing": 0.52,
+    "max_wheel_step": 12.0,
     "base_speed": 36.0,
     "min_speed": 22.0,
     "max_speed": 42.0,
@@ -70,7 +70,7 @@
     "lost_decay_per_frame": 0.15,
     "max_lost_frames": 3,
     "stop_on_lost": true,
-    "wheel_min": 15.0,
-    "wheel_max": 85.0
+    "wheel_min": 5.0,
+    "wheel_max": 95.0
   }
 }

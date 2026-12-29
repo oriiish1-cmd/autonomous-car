@@ -94,7 +94,7 @@ class VisionConfig:
     clearance_slowdown_thresh: float = 0.42
     block_clearance_thresh: float = 0.14
     max_blocked_frames: int = 4
-    max_dt_jump_s: float = 0.12
+    max_dt_jump_s: float = 0.15
     lost_decay_per_frame: float = 0.15
     max_lost_frames: int = 4
     stop_on_lost: bool = True
@@ -201,17 +201,17 @@ def apply_conservative_mode(profile: CarProfile) -> CarProfile:
     v.base_speed = min(v.base_speed, 36.0)
     v.max_speed = min(v.max_speed, 42.0)
     v.min_speed = min(v.min_speed, 22.0)
-    v.kp = min(v.kp, 40.0)
-    v.kd = min(v.kd, 10.0)
+    v.kp = min(v.kp, 48.0)
+    v.kd = min(v.kd, 11.0)
     v.wall_margin_ratio = max(v.wall_margin_ratio, 0.30)
     v.wall_push_gain = max(v.wall_push_gain, 44.0)
-    v.smoothing = max(v.smoothing, 0.64)
-    v.max_wheel_step = min(v.max_wheel_step, 8.0)
+    v.smoothing = max(v.smoothing, 0.52)
+    v.max_wheel_step = min(v.max_wheel_step, 12.0)
     v.turn_slowdown = max(v.turn_slowdown, 0.72)
     v.max_blocked_frames = min(v.max_blocked_frames, 3)
     v.max_lost_frames = min(v.max_lost_frames, 3)
-    v.wheel_min = max(v.wheel_min, 15.0)
-    v.wheel_max = min(v.wheel_max, 85.0)
+    v.wheel_min = min(v.wheel_min, 5.0)
+    v.wheel_max = max(v.wheel_max, 95.0)
     return profile
 
 

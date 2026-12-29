@@ -67,7 +67,7 @@ def main() -> None:
     cap_source = _resolve_source(source_raw)
     is_rtsp = isinstance(cap_source, str) and cap_source.startswith("rtsp://")
     is_local_file = isinstance(cap_source, str) and not cap_source.startswith(("rtsp://", "http://", "https://")) and Path(cap_source).exists()
-    print(f"[INFO] Car profile: {profile.name} ({Path(args.car).name})")
+    print(f"[INFO] Car profile: {profile.name} | path={Path(args.car).resolve()} | steering_invert={profile.control.steering_invert}")
     print(f"[INFO] Video source: {cap_source}")
     print(f"[INFO] UDP target: {host}:{port} | protocol={protocol} | dry_run={args.dry_run} | max_speed_cap={max_speed_cap:.0f}%")
 
@@ -152,6 +152,8 @@ def main() -> None:
                 "left_margin",
                 "right_margin",
                 "stop_reason",
+                "boundary_run_len",
+                "trap_hit_ratio",
             ])
 
             while not stop_requested:
@@ -193,8 +195,13 @@ def main() -> None:
 
                 cmd, center_x = controller.step(frame, dt=dt)
                 dbg = controller.last_debug
-                if dbg.stop_reason in ("LOST", "BLOCKED", "BOUNDARY") or cmd.speed <= 0.0:
+                if dbg.stop_reason in ("LOST", "OFF_TRACK", "BLOCKED", "BOUNDARY") or cmd.speed <= 0.0:
                     reason = dbg.stop_reason or "ZERO_SPEED"
+                    if dbg.stop_reason == "BOUNDARY" and (dbg.boundary_run_len == 1 or dbg.boundary_run_len % 30 == 0):
+                        print(
+                            f"[BOUNDARY] frame={frame_idx} boundary_run_len={dbg.boundary_run_len} "
+                            f"trap_hit_ratio={dbg.trap_hit_ratio:.3f} L={dbg.left_margin:.2f} R={dbg.right_margin:.2f}"
+                        )
                     sent_cmd = sender.safety_stop(reason=reason, repeats=3, interval_s=0.02)
                 else:
                     sent_cmd = sender.send_command(cmd)
@@ -224,6 +231,8 @@ def main() -> None:
                     f"{dbg.left_margin:.3f}",
                     f"{dbg.right_margin:.3f}",
                     dbg.stop_reason,
+                    dbg.boundary_run_len,
+                    f"{dbg.trap_hit_ratio:.3f}",
                 ])
                 if frame_idx % 10 == 0:
                     f.flush()
