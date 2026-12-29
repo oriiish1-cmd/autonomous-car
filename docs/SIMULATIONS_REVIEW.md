@@ -1,9 +1,9 @@
-# סקירה טכנית קצרה: סימולציות לרכב FPV
+# Short Technical Review: Related FPV Car Simulations
 
-## אפשרויות עיקריות
-- סימולטור 2D / OpenCV מותאם: מהיר מאוד, קל להריץ על כל מחשב, ומאפשר לבדוק חישוב מרכז נתיב, Wheel, Speed וייצוא CSV ללא תלות בחומרה.
-- מנוע תלת-ממד (Unity / Webots / Gazebo): קרוב יותר לריאליזם של תאורה ועומק, אבל כבד בהרבה להקמה ולתפעול עבור סטודנטים שאינם מ-CS.
-- Replay על וידאו אמיתי (הקלטות FPV / סימולציה): מצוין לבדיקת Overlay ורציפות לוגים, אך לא מדמה היגוי חוזר בזמן אמת.
+## Main Options
+- **Custom 2D / OpenCV FPV Simulator (`src/sim_fpv.py`)**: Very fast, zero heavy dependencies, runs on any student laptop, and directly outputs raw video, overlay video, and CSV logs matching the physical car pipeline.
+- **3D Robotics Engines (Unity / Webots / Gazebo)**: Closer to full 3D lighting and physics realism, but significantly heavier to install, configure, and maintain for non-CS students (violates KISS).
+- **Real-Video Replay (`src/video_runner.py`)**: Ideal for validating vision segmentation, overlay rendering, and CSV logging on real FPV footage (`data/4.mp4`), though open-loop (no closed-loop steering feedback).
 
-## בחירה מומלצת ל-Ex4
-להתחיל מסימולטור 2D/FPV פשוט ב-Python (קוד פתוח/מקומי) שמדמה נתיב משתנה ומצלמה קדמית, ולאמת עליו גם סרטוני Replay לפני מעבר ל-NO.6406.
+## Recommended Choice for Ex4
+Start with a lightweight local Python/OpenCV 2D FPV simulator (`src/sim_fpv.py`) that models variable track curvature and low-angle perspective, then validate on recorded FPV videos (`src/video_runner.py`) before running on the physical RC car (`src/live_runner.py`).

@@ -1,15 +1,15 @@
-# מנגנון אימון ובנצ'מרק (Training & Benchmark)
+# Training Mechanism & Benchmark
 
-## 1. מנגנון האימון והכוונון (Tuning Loop)
-המערכת מבוססת על בקר ראייה ממוחשבת דטרמיניסטי (`VisionLaneController` ב-`src/lane_controller.py`) עם פרופילי פרמטרים ב-JSON (`configs/`). האימון והכוונון מתבצעים בלולאה מדורגת:
-1. **שלב 1 — סימולציה (`src/sim_fpv.py`)**: כוונון פרמטרי Lookahead (`roi_top`, `near_weight`, `mid_weight`, `far_weight`) והגאים (`kp`, `kd`, `smoothing`, `max_wheel_step`) על מסלול S + פרסות בסימולטור FPV דו-ממדי.
-2. **שלב 2 — Replay על וידאו אמיתי (`src/video_runner.py`)**: הרצת הבקר על סרטוני FPV אמיתיים (כגון `data/4.mp4` והקלטות מסלול) לבדיקת זיהוי קו רציף מול מקווקו, סינון רצפה אפורה ודיוק `center_x`.
-3. **שלב 3 — הרצה זהירה על הרכב (`src/live_runner.py --conservative`)**: בדיקה חיה על המסלול הפיזי עם הגבלת מהירות (`max_speed_cap = 32%`) ואיסוף לוגים (`src/runs/*.csv` + `*_overlay.mp4`).
-4. **שלב 4 — כוונון למהירות מרוץ (`configs/my_car.json`)**: העלאה הדרגתית של `base_speed` ו-`max_speed` בהתאם לזמני ההקפה בפועל.
+## 1. Training & Tuning Mechanism
+The system uses a deterministic computer-vision controller (`VisionLaneController` in `src/lane_controller.py`) parameterized by JSON profiles (`configs/`). Tuning follows a 4-stage loop:
+1. **Stage 1 — Simulation (`src/sim_fpv.py`)**: Tune lookahead weights (`roi_top`, `near_weight`, `mid_weight`, `far_weight`) and steering gains (`kp`, `kd`, `smoothing`, `max_wheel_step`) on S-bends and U-turns.
+2. **Stage 2 — Recorded Video Replay (`src/video_runner.py`)**: Validate `SOLID` vs. `DASH` classification, grey-floor rejection, and `center_x` stability on real FPV recordings (`data/4.mp4` and captured runs).
+3. **Stage 3 — Conservative Live Run (`src/live_runner.py --conservative`)**: Test on the physical track with capped speed (`max_speed_cap = 32%`) while recording `raw.mp4`, `overlay.mp4`, and `.csv`.
+4. **Stage 4 — Race Tuning (`configs/my_car.json`)**: Gradually raise `base_speed` and `max_speed` based on measured lap times and corner stability.
 
-## 2. מדדי הבנצ'מרק (Benchmark Metrics)
-כל ריצה בסימולציה, בווידאו או על הרכב הפיזי נמדדת לפי:
-- **השלמת הקפה מלאה (`lane_ok %`)**: אחוז הפריימים שבהם הנתיב מזוהה ברציפות ללא יציאה מקווים רציפים.
-- **זמן הקפה (Lap Time)**: יעד מינימלי לעבור — הקפה מלאה בפחות מ-60 שניות; יעד מרוץ — 4 הקפות בדקה (~15 שניות להקפה).
-- **יציבות היגוי**: מיעוט נעילות קצה (`5%` / `95%`) והיעדר היפוכים/זגזוג חדים.
-- **בטיחות**: עצירה בטוחה (`speed = 0`, `stop_vehicle`) באובדן מסלול (`LOST`/`OFF_TRACK`) או חסימה ממושכת (`BLOCKED`).
+## 2. Benchmark Metrics
+Every simulation, video replay, and live run is evaluated on:
+- **Lane Detection Continuity (`lane_ok %`)**: Percentage of frames with valid corridor tracking inside solid boundaries.
+- **Lap Time**: Pass threshold — 1 full loop in under 60 seconds; race target — up to 4 laps per minute (~15 s/lap).
+- **Steering Stability**: Minimal `5%`/`95%` edge lockups and smooth corner transitions without zigzagging.
+- **Safety Compliance**: Automatic `speed = 0` + `stop_vehicle()` on prolonged `LOST`/`OFF_TRACK` or `BLOCKED`.

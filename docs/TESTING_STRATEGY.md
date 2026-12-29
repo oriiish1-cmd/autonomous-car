@@ -1,18 +1,18 @@
-# אסטרטגיית בדיקות (Testing Strategy)
+# Testing Strategy
 
-הבדיקות במערכת בנויות בארבע שכבות, מהמהיר והמבודד ועד להרצה חיה על המסלול:
+Verification is organized into four progressive layers, from fast isolated checks to full live track acceptance:
 
-1. **בדיקות יחידה אוטומטיות (`src/test_lane_controller.py`)**
-   - מריצים `python src/test_lane_controller.py` (9 בדיקות אוטומטיות).
-   - מוודאות: סינון פיקסלים מחוץ ל-ROI/רצפה אפורה, מניעת קפיצה לקצה כש-`left_margin == 0` בלי `DASH`, שמירה על פניות מתונות, התאוששות מתקלות `BOUNDARY`/`LOST`/`OFF_TRACK` קצרות, גיבוי `SOLID`, פנייה מוקדמת בעיקול חד, והאטה באי-ודאות.
+1. **Automated Unit Tests (`src/test_lane_controller.py`)**
+   - Run `python src/test_lane_controller.py` (9 automated tests).
+   - Verifies: rejection of off-board pixels outside the ROI trapezoid, no edge lockup when `left_margin == 0` without `DASH`, gentle-turn responsiveness, `BOUNDARY`/`LOST`/`OFF_TRACK` safety stops and clean wheel sync (`50.0`), `SOLID` backup, early sharp turn-in, uncertainty slowdown, and brief sharp-turn drop recovery.
 
-2. **בדיקות סימולציה (`src/sim_fpv.py`)**
-   - מריצים `python src/sim_fpv.py` לבדיקת לולאת הבקרה הסגורה, קצב הפקת הווידאו (`raw` + `overlay`) וקובץ ה-CSV (`time,frame,wheel,speed`).
+2. **Simulation Tests (`src/sim_fpv.py`)**
+   - Run `python src/sim_fpv.py` to verify closed-loop steering, `raw`/`overlay` video generation, and CSV output (`time,frame,wheel,speed`).
 
-3. **בדיקות Replay על וידאו אמיתי (`src/video_runner.py`)**
-   - מריצים `python src/video_runner.py data/4.mp4 check_4 --car configs/my_car.json --no-show`.
-   - בודקים חזותית על ה-Overlay שהקו הירוק נשאר בתוך הגבולות הרציפים (אדום), שהמקווקו מזוהה בתכלת/מג'נטה, וש-`Wheel`/`Speed` תואמים את הפנייה.
+3. **Recorded Video Replay (`src/video_runner.py`)**
+   - Run `python src/video_runner.py data/4.mp4 check_4 --car configs/my_car.json --no-show`.
+   - Visually inspect the overlay to confirm the green road mask stays inside solid red borders, dashed segments are tracked in cyan/magenta, and `Wheel`/`Speed` match the road curvature.
 
-4. **בדיקת קבלה חיה על הרכב (`src/calibrate_car.py` + `src/live_runner.py`)**
-   - כיול באוויר (`calibrate_car.py`) לאימות `steering_invert`, `throttle_forward_min` והיפוך מצלמה.
-   - הרצה שמרנית על הרצפה (`--conservative`) לפני מעבר למהירות מלאה, תוך שמירת `raw.mp4`, `overlay.mp4` ו-`.csv` לכל מקצה.
+4. **Live Vehicle Acceptance (`src/calibrate_car.py` + `src/live_runner.py`)**
+   - Air-calibration (`calibrate_car.py`) to confirm `steering_invert`, `throttle_forward_min`, and camera orientation.
+   - Floor test with `--conservative` before full-speed runs, archiving `raw.mp4`, `overlay.mp4`, and `.csv` (see `final result/` and `assets/autonomous-car_demo.mp4`).
