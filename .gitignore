@@ -1,5 +1,9 @@
-# Runtime outputs generated during live/video runs
+# Runtime outputs generated during live/video runs (kept locally, excluded from Git)
 src/runs/
+
+# IDE & editor files
+.idea/
+.vscode/
 
 # Python bytecode caches
 __pycache__/

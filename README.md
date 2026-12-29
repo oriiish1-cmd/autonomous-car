@@ -1,44 +1,52 @@
-# autonomous-car
+# autonomous-car (Ex4: The Amazing Race)
 
 מערכת בקרה אוטונומית בזמן אמת למיני-מכונית RC עם מצלמת FPV.
-מבוססת על פרוטוקול ה-UDP הבינארי (16 בתים + XOR checksum) וזרם ה-RTSP של הרכב, ותומכת בעבודה קלה עם **רכב שונה בכל פעם** באמצעות קובצי פרופיל JSON (`configs/`).
+המערכת קוראת זרם וידאו בזמן אמת (RTSP מהרכב, וידאו מוקלט או סימולטור FPV), מחשבת את מרכז הנתיב תוך שמירה על גבולות הקווים הרציפים השחורים (ומעקב אחרי הקו המקווקו), ושולחת פקודות היגוי ומהירות (`Wheel`, `Speed` ללא רוורס) ב-UDP בפרוטוקול 16 בתים (עם XOR checksum).
 
-## היעד
-- השלמת **4 הקפות בדקה** (כ-15 שניות להקפה) מבלי לצאת מהקווים הרציפים השחורים (מותר לחצות את הקווים המקווקוים).
-- ללא רוורס במצב אוטונומי וללא שינון מסלול מראש.
+## מטרה והיקף (Problem & Scope)
+- **היעד**: הקפה אוטונומית מלאה של מסלול סגור ללא יציאה מהקווים השחורים הרציפים (מינימום הקפה אחת מתחת ל-60 שניות; יעד מרוץ: מקסימום הקפות בדקה, עד 4 הקפות).
+- **עקרונות**: ללא התערבות אדם בזמן נסיעה (No human-in-the-loop), ללא רוורס במצב אוטונומי, אי-תלות במסלול קבוע, ותמיכה בהחלפת רכב מהירה דרך פרופילי JSON (`configs/`).
 
 ## מבנה הפרויקט
-- `configs/default_fpv.json` — פרופיל רכב ברירת מחדל (IP, פורט, RTSP, פקטת 16 בתים, כיול היגוי/מצערת/מצלמה, פרמטרי בקרה).
-- `configs/README.md` — מדריך קצר להחלפת רכב וכיול.
-- `src/car_profile.py` — טעינה/שמירה של פרופילי רכב, בניית פקטות בינאריות ומיפוי היגוי/מהירות/מצלמה.
-- `src/udp_sender.py` — שליחת פקודות UDP (תומך ב-`binary16`, `json`, `csv`) עם `heartbeat` ב-20Hz ועצירה בטוחה (10 פקטות עצירה ומרכוז ביציאה).
-- `src/lane_controller.py` — בקר נתיב מבוסס סגמנטציה סיבתית מלמטה למעלה (נחסם בקווים רציפים שחורים, חוצה קווים מקווקוים, מתאים עצמו לתאורה משתנה, 3 שורות Lookahead + האטה מוקדמת בסיבובים).
-- `src/calibrate_car.py` — כלי אינטראקטיבי לכיול ובדיקה ידנית של כל רכב חדש (כיוון היגוי, Trim, סף מנוע, היפוך מצלמה ושמירה ל-JSON).
-- `src/live_runner.py` — הרצה אוטונומית חיה על הרכב עם הקלטת וידאו + Overlay + CSV.
-- `src/video_runner.py` — הרצה ובדיקה על וידאו מוקלט (למשל `data/4.mp4`).
-- `src/sim_fpv.py` — סימולטור FPV דו-ממדי לבדיקה מהירה.
+- `src/` — קוד המערכת:
+  - `lane_controller.py` — בקר הנתיב (`VisionLaneController`): סגמנטציה סיבתית, סיווג `SOLID` מול `DASH`, בקרת היגוי פרוגרסיבית, האטה מוקדמת בסיבובים והגנות בטיחות.
+  - `live_runner.py` — הרצה אוטונומית חיה על הרכב עם תיעוד `raw.mp4`, `overlay.mp4` ו-`.csv`.
+  - `video_runner.py` — הרצה וציור Overlay על קובץ וידאו מוקלט (למשל `data/4.mp4`).
+  - `sim_fpv.py` — סימולטור FPV דו-ממדי המייצר וידאו ולוג תואמים לרכב.
+  - `udp_sender.py` — שולח UDP (`binary16` / `json` / `csv`) עם `heartbeat` ב-20Hz ועצירה בטוחה.
+  - `car_profile.py` — טעינה/שמירה של פרופילי רכב ומיפוי היגוי/מצערת/מצלמה.
+  - `calibrate_car.py` — כלי אינטראקטיבי לכיול רכב חדש באוויר.
+  - `rtsp_stream.py` — קליטת וידאו RTSP עם חיבור מחדש אוטומטי ושמירה על הפריים העדכני.
+  - `test_lane_controller.py` — בדיקות יחידה לבקר הנתיב.
+- `configs/` — פרופילי רכב (`default_fpv.json`, `my_car.json`, `conservative_test.json`, והנחיות ב-[configs/README.md](configs/README.md)).
+- `data/` — סרטון ייחוס לבדיקות (`4.mp4`).
+- `docs/` — מסמכי המטלה:
+  - [SRS.md](docs/SRS.md) — מפרט דרישות תוכנה
+  - [SIMULATIONS_REVIEW.md](docs/SIMULATIONS_REVIEW.md) — סקירה טכנית של סימולציות קיימות
+  - [SIMULATION_DESIGN.md](docs/SIMULATION_DESIGN.md) — תכנון הסימולציה האופטימלית והקשר לרכב הפיזי
+  - [TRAINING_AND_BENCHMARK.md](docs/TRAINING_AND_BENCHMARK.md) — מנגנון אימון ובנצ'מרק
+  - [TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md) — אסטרטגיית בדיקות
+  - [RESULTS.md](docs/RESULTS.md) — סיכום ותוצאות המסגרת (כולל ריצת `full_loop_________`)
 
-## התקנה
+## התקנה והרצה מהירה
 ```bash
 pip install opencv-python numpy
 ```
 
-## הרצה — מעבר לרכב חדש (ב-3 צעדים)
-1. **כיול ובדיקה ידנית** (כשהגלגלים באוויר!):
+1. **בדיקות יחידה**:
+   ```bash
+   python src/test_lane_controller.py
+   ```
+2. **הרצת סימולציה**:
+   ```bash
+   python src/sim_fpv.py
+   ```
+3. **בדיקה על וידאו מוקלט (עם Overlay)**:
+   ```bash
+   python src/video_runner.py data/4.mp4 check_4 --car configs/my_car.json
+   ```
+4. **כיול והרצה חיה על הרכב**:
    ```bash
    python src/calibrate_car.py --car configs/default_fpv.json --save configs/my_car.json
+   python src/live_runner.py --car configs/my_car.json --conservative --run-name full_loop
    ```
-   (ניתן להוסיף `--ip ... --port ... --rtsp ...` לרכב עם כתובת רשת שונה.)
-2. **בדיקה ראשונה על הרצפה עם מגבלת מהירות:**
-   ```bash
-   python src/live_runner.py --car configs/my_car.json --max-speed 35 --run-name test1
-   ```
-3. **ריצת אמת (4 הקפות בדקה):**
-   ```bash
-   python src/live_runner.py --car configs/my_car.json --run-name race1
-   ```
-
-## בדיקה על וידאו מוקלט (ללא רכב)
-```bash
-python src/video_runner.py data/4.mp4 improved_4
-```
